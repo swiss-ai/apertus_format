@@ -150,8 +150,9 @@
 {%- set outer_token = '<|inner_suffix|>' -%}
 {%- set tool_calls_token = '<|tools_prefix|>' -%}
 {%- set end_tool_calls_token = '<|tools_suffix|>' -%}
+{%- set image_token = '<|image|>' -%}
 
-{%- set ns = namespace(in_assistant=false, in_tool=false, in_inner=false, assistant_format=none) -%}
+{%- set ns = namespace(in_assistant=false, in_tool=false, in_inner=false, waiting_for_tool_outputs=false, assistant_format=none) -%}
 
 {%- if messages and messages[0].role == 'system' -%}
     {%- if "content" in messages[0] -%}
@@ -204,6 +205,8 @@
                 {%- for part in parts -%}
                     {%- if part.type == "text" -%}
                         {{ part.text }}
+                    {%- elif part.type == "image" -%}
+                        {{ image_token }}
                     {%- else -%}
                         {{- raise_exception("Invalid user part: " + part.type) -}}
                     {%- endif -%}
@@ -257,6 +260,7 @@
                             {%- endif -%}
                         {%- endfor -%}
                         {{ ']' + end_tool_calls_token }}
+                        {%- set ns.waiting_for_tool_outputs = true -%}
                     {%- elif block.type == 'tool_outputs' -%}
                         {%- if ns.in_tool -%}
                             {{- raise_exception("Cannot have both tool outputs as separate messages and tool outputs as blocks") -}}
@@ -269,6 +273,7 @@
                             {%- endif -%}
                         {%- endfor -%}
                         {{- ']' }}
+                        {%- set ns.waiting_for_tool_outputs = false -%}
                     {%- elif block.type == 'response' -%}
                         {%- if ns.in_tool -%}
                             {{ ']' }}
@@ -303,6 +308,7 @@
                 {%- endif -%}
             {%- endfor -%}
             {{ ']' + end_tool_calls_token }}
+            {%- set ns.waiting_for_tool_outputs = true -%}
         {%- endif -%}
     {%- elif message.role == 'tool' -%}
         {%- if not ns.in_assistant -%}
@@ -315,12 +321,16 @@
             {{ ", "}}
         {%- endif -%}
         {{ message.content }}
+        {%- set ns.waiting_for_tool_outputs = false -%}
     {%- else -%}
         {{- raise_exception("Invalid message role") -}}
     {%- endif -%}
 {%- endfor -%}
 {%- if ns.in_tool -%}
     {{ ']' }}
+{%- endif -%}
+{%- if ns.in_assistant and not (continue_assistant_message is defined and continue_assistant_message) and not ns.waiting_for_tool_outputs -%}
+    {{ end_assistant_token }}
 {%- endif -%}
 {%- if add_generation_prompt -%}
     {{ assistant_token }}
